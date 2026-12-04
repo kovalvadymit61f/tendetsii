@@ -1,0 +1,66 @@
+name: Terraform
+
+on:
+  push:
+    branches: [main]
+    paths: ["terraform/**"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "apply or destroy"
+        type: choice
+        options: [apply, destroy]
+        default: apply
+
+concurrency: terraform
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: eu-north-1
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init -input=false
+
+      - name: Validate
+        run: terraform validate
+
+      # ---------- apply ----------
+      - name: Plan
+        id: plan
+        if: github.event_name == 'push' || inputs.action == 'apply'
+        run: |
+          set +e
+          terraform plan -input=false -out=tfplan -detailed-exitcode
+          ec=$?
+          echo "exitcode=$ec" >> "$GITHUB_OUTPUT"
+          [ $ec -eq 1 ] && exit 1 || exit 0
+
+      - name: Apply
+        if: steps.plan.outputs.exitcode == '2'
+        run: terraform apply -input=false tfplan
+
+      - name: Nothing to change
+        if: steps.plan.outputs.exitcode == '0'
+        run: echo "Infrastructure already matches the code"
+
+      # ---------- destroy ----------
+      - name: Destroy
+        if: inputs.action == 'destroy'
+        run: terraform destroy -auto-approve -input=false
+
+      - name: Output
+        run: terraform output || true

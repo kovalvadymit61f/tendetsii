@@ -1,0 +1,11 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+
+# keys
+*.pem
+
+# IDE
+.vs/
